@@ -1,0 +1,30 @@
+# Xcode / Swift
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+!*.xcodeproj/project.pbxproj
+xcuserdata/
+*.xcuserstate
+*.moved-aside
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+.swiftpm/
+.build/
+
+# macOS / OS
+.DS_Store
+Thumbs.db
+
+# Secrets (never commit API keys or signing assets)
+*.p12
+*.mobileprovision
+*.cer
+.env
+.env.*

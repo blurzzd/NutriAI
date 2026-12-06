@@ -1,0 +1,139 @@
+name: iOS Build, Test & Unsigned IPA
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-test-ipa:
+    name: Build, Test & Package Unsigned IPA
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode & inspect toolchain
+        run: |
+          echo "Available Xcode installations:"
+          ls -d /Applications/Xcode*.app || true
+          LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install XcodeGen & generate Xcode project
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+          test -d NutriAI.xcodeproj
+
+      - name: Resolve Swift package dependencies
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project NutriAI.xcodeproj \
+            -scheme NutriAI
+
+      - name: Run automated unit tests (iOS Simulator)
+        run: |
+          mkdir -p build/logs
+          SIM_ID=$(python3 - <<'PY'
+          import json, subprocess, sys
+          data = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  if d.get("isAvailable") and "iPhone" in d.get("name", ""):
+                      candidates.append((runtime, d["name"], d["udid"]))
+          if not candidates:
+              sys.exit("No available iPhone simulator found")
+          candidates.sort()
+          print(candidates[-1][2])
+          PY
+          )
+          echo "Selected iOS Simulator UDID: $SIM_ID"
+          set -o pipefail
+          xcodebuild test \
+            -project NutriAI.xcodeproj \
+            -scheme NutriAI \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath build/TestDerivedData \
+            | tee build/logs/test.log
+
+      - name: Build unsigned Release iOS app (generic/platform=iOS)
+        run: |
+          mkdir -p build/logs
+          set -o pipefail
+          xcodebuild build \
+            -project NutriAI.xcodeproj \
+            -scheme NutriAI \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
+            | tee build/logs/build.log
+
+      - name: Package & verify unsigned IPA
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/NutriAI.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "ERROR: Compiled app bundle not found at $APP_PATH"
+            exit 1
+          fi
+
+          # Verify app bundle structure
+          test -f "$APP_PATH/Info.plist"
+          test -f "$APP_PATH/NutriAI"
+          test -s "$APP_PATH/NutriAI"
+          test -f "$APP_PATH/foods_database.json"
+
+          rm -rf build/ipa_stage build/NutriAI-Unsigned.ipa
+          mkdir -p build/ipa_stage/Payload
+          cp -R "$APP_PATH" build/ipa_stage/Payload/
+
+          (cd build/ipa_stage && zip -r -y ../NutriAI-Unsigned.ipa Payload)
+
+          echo "Verifying generated IPA contents:"
+          unzip -l build/NutriAI-Unsigned.ipa | head -n 40
+          unzip -l build/NutriAI-Unsigned.ipa | grep -q "Payload/NutriAI.app/Info.plist"
+          unzip -l build/NutriAI-Unsigned.ipa | grep -q "Payload/NutriAI.app/NutriAI"
+          ls -lh build/NutriAI-Unsigned.ipa
+
+          echo "Confirming application bundle is unsigned:"
+          if codesign -dv "$APP_PATH" 2>&1 | grep -qi "Authority="; then
+            echo "ERROR: Expected unsigned app bundle but found signing authority"
+            exit 1
+          else
+            echo "Verified: app bundle contains no signing certificate."
+          fi
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NutriAI-Unsigned-IPA
+          path: build/NutriAI-Unsigned.ipa
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload build & test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: NutriAI-Build-Logs
+          path: build/logs/
+          if-no-files-found: ignore
+          retention-days: 14
