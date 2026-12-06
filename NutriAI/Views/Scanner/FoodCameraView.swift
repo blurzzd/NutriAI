@@ -69,9 +69,9 @@ struct FoodCameraView: View {
             )) {
                 if let image = activeAnalysisImage {
                     FoodAnalysisView(
+                        profile: profile,
                         image: image,
                         userHint: userHint,
-                        profile: profile,
                         initialCategory: initialCategory,
                         targetDate: targetDate,
                         onRetake: {
