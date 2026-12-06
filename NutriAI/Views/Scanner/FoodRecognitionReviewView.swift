@@ -46,151 +46,18 @@ struct FoodRecognitionReviewView: View {
     private var totalSugar: Double { editableFoods.reduce(0) { $0 + $1.sugar } }
 
     var body: some View {
-        ScrollView {
+        ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 16) {
                 EstimateDisclaimerBanner()
+                mealMetadataCard
+                mealTotalsCard
 
-                // Photo & Meal Metadata Card
-                NutriCard {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(spacing: 12) {
-                            Image(uiImage: capturedImage)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 72, height: 72)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                            VStack(alignment: .leading, spacing: 6) {
-                                TextField("Meal Name", text: $mealName)
-                                    .font(.headline.weight(.bold))
-                                HStack(spacing: 6) {
-                                    DataSourceBadge(source: .aiEstimate)
-                                    ConfidenceBadge(confidence: analysis.overallConfidence)
-                                }
-                            }
-                        }
-
-                        Divider()
-
-                        HStack {
-                            Text("Meal Category")
-                                .font(.subheadline.weight(.medium))
-                            Spacer()
-                            Picker("Category", selection: $selectedCategory) {
-                                ForEach(MealCategory.allCases) { category in
-                                    Label(category.displayName, systemImage: category.systemImage).tag(category)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                        }
-                    }
-                }
-
-                // Total Nutrition Summary
-                NutriCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Estimated Meal Total")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text("\(Int(totalCalories.rounded())) kcal")
-                                .font(.title2.weight(.bold))
-                                .foregroundStyle(NutriTheme.primary)
-                                .monospacedDigit()
-                        }
-
-                        HStack(spacing: 10) {
-                            macroTile("Protein", value: totalProtein, color: NutriTheme.proteinColor)
-                            macroTile("Carbs", value: totalCarbs, color: NutriTheme.carbsColor)
-                            macroTile("Fat", value: totalFat, color: NutriTheme.fatColor)
-                        }
-
-                        HStack(spacing: 16) {
-                            Text("Fiber: \(totalFiber.cleanString)g")
-                            Text("Sugar: \(totalSugar.cleanString)g")
-                            Spacer()
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                    }
-                }
-
-                // Detected Items List
                 NutriSectionHeader(title: "Detected Items (\(editableFoods.count))", actionTitle: "+ Add Item") {
                     isAddingManualItem = true
                 }
 
-                ForEach(Array(editableFoods.enumerated()), id: \.element.id) { index, item in
-                    NutriCard(padding: 14) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(alignment: .top) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.name)
-                                        .font(.subheadline.weight(.bold))
-                                    Text("\(item.quantity.cleanString) \(item.unit)" + (item.preparationMethod.isEmpty ? "" : " · \(item.preparationMethod)"))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 4) {
-                                    Text("\(Int(item.calories.rounded())) kcal")
-                                        .font(.subheadline.weight(.bold))
-                                        .monospacedDigit()
-                                    if let conf = item.confidence {
-                                        ConfidenceBadge(confidence: conf)
-                                    }
-                                }
-                            }
-
-                            HStack(spacing: 12) {
-                                MacroMiniStat(label: "P", value: item.protein, color: NutriTheme.proteinColor)
-                                MacroMiniStat(label: "C", value: item.carbs, color: NutriTheme.carbsColor)
-                                MacroMiniStat(label: "F", value: item.fat, color: NutriTheme.fatColor)
-                                Spacer()
-                            }
-
-                            if !item.ingredients.isEmpty {
-                                Text("Visible ingredients: \(item.ingredients.joined(separator: ", "))")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            if !item.notes.isEmpty {
-                                Text(item.notes)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .italic()
-                            }
-
-                            HStack(spacing: 12) {
-                                Button {
-                                    editingFoodIndex = index
-                                } label: {
-                                    Label("Edit Portion & Macros", systemImage: "pencil")
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(NutriTheme.primary)
-                                }
-                                .buttonStyle(.plain)
-
-                                Spacer()
-
-                                if editableFoods.count > 1 {
-                                    Button(role: .destructive) {
-                                        withAnimation {
-                                            editableFoods.remove(at: index)
-                                        }
-                                    } label: {
-                                        Label("Remove", systemImage: "trash")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(NutriTheme.dangerColor)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.top, 2)
-                        }
-                    }
+                ForEach(editableFoods) { item in
+                    detectedFoodCard(for: item)
                 }
 
                 // Explicit confirmation action (never auto-adds unverified meals)
@@ -227,6 +94,148 @@ struct FoodRecognitionReviewView: View {
         .sheet(isPresented: $isAddingManualItem) {
             AddDraftFoodItemSheet { newItem in
                 editableFoods.append(newItem)
+            }
+        }
+    }
+
+    private var mealMetadataCard: some View {
+        NutriCard {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Image(uiImage: capturedImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 72, height: 72)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextField("Meal Name", text: $mealName)
+                            .font(.headline.weight(.bold))
+                        HStack(spacing: 6) {
+                            DataSourceBadge(source: .aiEstimate)
+                            ConfidenceBadge(confidence: analysis.overallConfidence)
+                        }
+                    }
+                }
+
+                Divider()
+
+                HStack {
+                    Text("Meal Category")
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    Picker("Category", selection: $selectedCategory) {
+                        ForEach(MealCategory.allCases) { category in
+                            Label(category.displayName, systemImage: category.systemImage).tag(category)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+        }
+    }
+
+    private var mealTotalsCard: some View {
+        NutriCard {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Estimated Meal Total")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text("\(Int(totalCalories.rounded())) kcal")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(NutriTheme.primary)
+                        .monospacedDigit()
+                }
+
+                HStack(spacing: 10) {
+                    macroTile("Protein", value: totalProtein, color: NutriTheme.proteinColor)
+                    macroTile("Carbs", value: totalCarbs, color: NutriTheme.carbsColor)
+                    macroTile("Fat", value: totalFat, color: NutriTheme.fatColor)
+                }
+
+                HStack(spacing: 16) {
+                    Text("Fiber: \(totalFiber.cleanString)g")
+                    Text("Sugar: \(totalSugar.cleanString)g")
+                    Spacer()
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+            }
+        }
+    }
+
+    private func detectedFoodCard(for item: EditableScannedFood) -> some View {
+        NutriCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.name)
+                            .font(.subheadline.weight(.bold))
+                        Text("\(item.quantity.cleanString) \(item.unit)" + (item.preparationMethod.isEmpty ? "" : " · \(item.preparationMethod)"))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 4) {
+                        Text("\(Int(item.calories.rounded())) kcal")
+                            .font(.subheadline.weight(.bold))
+                            .monospacedDigit()
+                        if let conf = item.confidence {
+                            ConfidenceBadge(confidence: conf)
+                        }
+                    }
+                }
+
+                HStack(spacing: 12) {
+                    MacroMiniStat(label: "P", value: item.protein, color: NutriTheme.proteinColor)
+                    MacroMiniStat(label: "C", value: item.carbs, color: NutriTheme.carbsColor)
+                    MacroMiniStat(label: "F", value: item.fat, color: NutriTheme.fatColor)
+                    Spacer()
+                }
+
+                if !item.ingredients.isEmpty {
+                    Text("Visible ingredients: \(item.ingredients.joined(separator: ", "))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                if !item.notes.isEmpty {
+                    Text(item.notes)
+                        .italic()
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 12) {
+                    Button {
+                        if let idx = editableFoods.firstIndex(where: { $0.id == item.id }) {
+                            editingFoodIndex = idx
+                        }
+                    } label: {
+                        Label("Edit Portion & Macros", systemImage: "pencil")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(NutriTheme.primary)
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    if editableFoods.count > 1 {
+                        Button(role: .destructive) {
+                            withAnimation {
+                                editableFoods.removeAll { $0.id == item.id }
+                            }
+                        } label: {
+                            Label("Remove", systemImage: "trash")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(NutriTheme.dangerColor)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.top, 2)
             }
         }
     }
